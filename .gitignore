@@ -12,8 +12,6 @@ wheels/
 # Local configuration and private Spotify session/state
 .env
 .venue-playlist/
-# Keep credentials from older installations private.
-.shows-playlist/
 
 # Local tool and credential directories
 .agents/
