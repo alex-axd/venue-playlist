@@ -1,10 +1,12 @@
-# Shows Playlist
+# Venue Playlist
 
-Create a public Spotify playlist with up to three songs per artist at upcoming shows, then run the same command later to refresh it.
+Create and refresh a Spotify playlist with up to three tracks per artist at upcoming shows. New playlists are public by default.
 
 ## Setup
 
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then install the app from this folder:
+Start with the URL of a venue’s upcoming-events page that uses the TicketWeb/Event Discovery layout.
+
+1. Install uv, then run this command from the repository folder. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
 
    ```sh
    uv sync
@@ -13,7 +15,7 @@ Create a public Spotify playlist with up to three songs per artist at upcoming s
    <details>
    <summary>Install with pip instead</summary>
 
-   Install Python 3.10 or later, then run:
+   Install Python 3.10 or later and run these commands from the repository folder.
 
    ```sh
    python -m venv .venv
@@ -21,40 +23,67 @@ Create a public Spotify playlist with up to three songs per artist at upcoming s
    pip install -e .
    ```
 
-   With the virtual environment activated, use `shows-playlist` in place of `uv run shows-playlist` in the commands below.
+   With the virtual environment activated, use `venue-playlist` in place of `uv run venue-playlist` in the commands below.
 
    </details>
 
-2. Create or select a Personal app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard). In its settings, add this exact Redirect URI and save:
+2. Create or select a Personal app. In the app settings, add the following redirect URI and save. [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
 
    ```text
    http://127.0.0.1:8765/callback
    ```
 
-   Copy the app's Client ID. A Client Secret is not needed. Personal apps are for personal, non-commercial use: the app owner needs Spotify Premium and any other user must be added to the app's User Management page. A Personal app allows up to five added users. For wider or commercial use see [Spotify's Business application](https://developer.spotify.com/business/apply).
+   Copy the app’s Client ID. It’s the only credential from the dashboard that the app needs.
 
-3. Copy `.env.example` to `.env` in this folder and set `WEBSITE_URL`, `SPOTIFY_CLIENT_ID`, and `PLAYLIST_NAME`. The app requires all three values and reports an error if `.env` is missing or incomplete. New playlists are public by default; set `PLAYLIST_PRIVATE=true` to create a private playlist. Anyone with a link can open a public playlist; a private playlist can be opened by its owner and invited people. The app never creates a collaborative playlist and disables collaborative editing if it was turned on for the managed playlist.
+   Personal apps are for personal, non-commercial use. The app owner needs Spotify Premium. Anyone else who wants to use the app must be added on its User Management page, which allows up to five additional users. For wider or commercial use, see [Spotify’s Business application](https://developer.spotify.com/business/apply).
+
+3. Copy `.env.example` to `.env` in the repository folder.
 
    ```sh
    cp .env.example .env
    ```
 
-4. Run the app. It opens Spotify to sign in; approve access and return to the terminal. Port 8765 must be free and the browser must run on the same computer as the app.
+   Set these three required values in `.env`.
+
+   - `WEBSITE_URL` is the venue’s upcoming-events URL.
+   - `SPOTIFY_CLIENT_ID` is the Client ID from step 2.
+   - `PLAYLIST_NAME` is the name to give the new playlist.
+
+   Set `PLAYLIST_PRIVATE=true` to create a private playlist. Anyone with a link can open a public playlist. The owner of a private playlist can invite others to open it. To rename a playlist or change its visibility after creation, use Spotify.
+
+4. Run the app. When Spotify asks you to sign in, approve access and return to the terminal. Port 8765 must be free, and the browser must run on the same computer as the app.
+
+   **Each update replaces the managed playlist’s contents.** It discards manual additions and changes to track order, and turns off collaborative editing if it was enabled.
 
    ```sh
-   uv run shows-playlist
+   uv run venue-playlist
    ```
 
-Run the same command whenever you want to update. Run `uv run shows-playlist --dry-run` to see the performer and song counts and removed performers without changing the playlist. A dry run may still require Spotify sign-in and uses Spotify API requests.
+Run the same command whenever you want to refresh the playlist. Use `uv run venue-playlist --dry-run` to preview artist and track counts and see any artists that would be removed, without changing the playlist. A dry run uses the Spotify API, may prompt you to sign in, and can save authorization tokens and track lookups under `.venue-playlist/`.
 
 ## How it works
 
-The app follows all listing pages and reads every artist in each event's artist section, including opening acts. Songs are ordered by show date and time, with the next show first. An artist playing more than one show appears at their earliest show, and duplicate songs appear only once. Shows without a calendar date come after dated shows, in the site's order. It uses a venue-provided Spotify artist link when available, and otherwise searches by name. Name searches require an exact match; ambiguous names use the first result and are reported. Non-musical events, artists without a matching Spotify profile, and artists with fewer than three distinct available tracks in the first 30 search results can lead to fewer songs. Spotify search ranking is used to select songs, and co-credited tracks may count for multiple artists. Check the resulting playlist for incorrect matches.
+The app follows the listing pages and reads each event’s artist section, including opening acts. It uses calendar links to skip shows before your computer’s local date and sort upcoming shows by date and time. Shows without a calendar date come last, in the site’s order. An artist playing multiple shows appears at their earliest show, and each track appears only once.
 
-The app reuses each artist's chosen Spotify track IDs on later runs, adds new artists, and removes artists who are no longer listed. If an artist has fewer than three tracks, it tries again on the next run. A dedicated playlist is created on the first run. **The app manages its entire contents**: each update replaces them, so manual additions and ordering will be lost. If an update is interrupted, run it again to repair the playlist. The app stops instead of updating when listing pages cannot be read or their expected structure is missing. It cannot detect every possible change to a website's content or a mislabeled artist.
+The app uses the venue’s Spotify artist link when available. Otherwise, it searches by name, uses the first exact match, and reports any ambiguity. It selects tracks in Spotify search order, checking up to 30 results for distinct, available tracks credited to the artist. A track can count toward each artist credited on it. Non-musical events, unmatched artists, and limited search results can mean fewer tracks. Check the playlist for incorrect matches, since the app can miss website changes and mislabeled artists.
 
-`WEBSITE_URL` is configurable in `.env`. An event's date is checked against the computer's local date when its calendar link supplies one; otherwise it is assumed to be upcoming because it appeared in the site's upcoming listings. `PLAYLIST_NAME` and `PLAYLIST_PRIVATE` apply when creating a playlist. Changing them later does not rename or change the visibility of an existing playlist; use Spotify to make those changes.
+The first sync creates a dedicated playlist with collaborative editing off. Later runs reuse selected tracks, add new artists, and remove artists who are no longer listed. The app searches again for artists with fewer than three tracks.
 
-The `.shows-playlist/` folder in the current directory contains the playlist ID, selected track IDs, and Spotify authorization tokens. The folder is owner-only and files are owner-readable/writable on systems that support Unix permissions; protect your computer account and backups. The access token is refreshed automatically, and sign-in is requested again when refresh fails. Both this folder and `.env` are excluded from Git. Completed lookups are saved as the run progresses so a retry can resume after a quota error. After a successful sync, only the current artists' track IDs are retained to support future syncs and reduce API calls; they are not used for machine learning. To create a new playlist, move or delete `.shows-playlist/state.json` and run again. Retain the folder to keep updating the same playlist.
+## Local files
 
-On a Spotify 403, check the app owner's Premium subscription, the user's allowlist entry, and granted permissions. Spotify may rate-limit requests or enforce a developer-account quota; quota errors stop the sync and require waiting for the quota to reset. The app uses Spotify's Personal-tier endpoints. Spotify requires `playlist-modify-public` or `playlist-modify-private` to update a public or private playlist, respectively. The permission applies to all your playlists with that visibility, although this app updates only its own playlist. It does not grant other people editing access. The app does not request `playlist-read-collaborative` or `playlist-read-private`. If the required permission changes, Spotify asks you to sign in again. The app does not display Spotify artwork, artist profiles, or track metadata; it links to the playlist in Spotify.
+The `.venue-playlist/` folder in the current directory holds the playlist ID, selected track IDs, and Spotify authorization tokens. On systems that support Unix permissions, only the owner can access the folder and read or write its files. Git ignores this folder and `.env`.
+
+The app saves track lookups as it goes so it can reuse them after a quota error. After a successful sync, it keeps the current artists’ track IDs solely to speed up later syncs and reduce API requests. It refreshes access tokens automatically and asks you to sign in again if Spotify rejects the refresh token.
+
+Keep `.venue-playlist/` to refresh the same playlist. To create a new playlist, move or delete `.venue-playlist/state.json` and run the app again.
+
+## Spotify permissions
+
+The app uses Spotify’s Personal-tier endpoints. It requests a single playlist permission, `playlist-modify-public` for a public playlist or `playlist-modify-private` for a private one. The permission applies to all your playlists with that visibility. The app updates only the playlist it created and asks you to sign in again if it needs a different permission. It links to the playlist in Spotify, where you can view artwork, artist profiles, and track details.
+
+## Troubleshooting
+
+- **Venue page error.** Check that the URL points to the upcoming-events page and that its event pages still have artist sections. The sync stops if it cannot read the pages or find the expected layout.
+- **Spotify 403.** Check the app owner’s Premium subscription, the signed-in user’s entry on the app’s User Management page, and the permissions granted during sign-in.
+- **Spotify rate limit or quota error.** The app retries temporary rate limits. If it reports a developer-account quota error, wait for the quota to reset before retrying.
+- **Interrupted playlist update.** Run the same sync command again to repair the playlist.

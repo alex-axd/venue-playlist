@@ -24,7 +24,7 @@ def same_origin(base: str, target: str) -> bool:
 
 def fetch(url: str) -> BeautifulSoup:
     try:
-        response = requests.get(url, timeout=30, headers={"User-Agent": "ShowsPlaylist/1.0 (concert playlist sync)"})
+        response = requests.get(url, timeout=30, headers={"User-Agent": "VenuePlaylist/1.0 (concert playlist sync)"})
         response.raise_for_status()
     except requests.RequestException as exc:
         raise RuntimeError(f"Could not load concert page {url}: {exc}") from exc

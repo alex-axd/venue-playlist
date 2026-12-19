@@ -1,5 +1,5 @@
 [project]
-name = "shows-playlist"
+name = "venue-playlist"
 version = "0.1.0"
 description = "Sync a Spotify playlist with upcoming concert artists"
 readme = "README.md"
@@ -7,7 +7,7 @@ requires-python = ">=3.10"
 dependencies = ["beautifulsoup4>=4.12,<5", "requests>=2.32,<3", "python-dotenv>=1,<2"]
 
 [project.scripts]
-shows-playlist = "shows_playlist:main"
+venue-playlist = "venue_playlist:main"
 
 [build-system]
 requires = ["uv_build>=0.12.14,<0.13.0"]

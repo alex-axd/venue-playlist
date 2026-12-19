@@ -13,7 +13,7 @@ from dotenv import dotenv_values
 from .site import Artist, collect_artists
 from .spotify import Spotify, read_json, write_private
 
-STATE_DIR = Path(".shows-playlist")
+STATE_DIR = Path(".venue-playlist")
 
 
 @dataclass
@@ -127,7 +127,7 @@ def sync(config: Config, dry_run: bool) -> None:
     state_path = STATE_DIR / "state.json"
     state = read_json(state_path)
     if state and (state.get("website") != config.website or state.get("client_id") != config.client_id):
-        raise RuntimeError("Your website or Spotify Client ID differs from the saved playlist. Move or delete .shows-playlist/state.json to create a separate playlist.")
+        raise RuntimeError("Your website or Spotify Client ID differs from the saved playlist. Move or delete .venue-playlist/state.json to create a separate playlist.")
     spotify = Spotify(config.client_id, STATE_DIR / "token.json")
     playlist_id = state.get("playlist_id")
     collaborative = False
@@ -164,7 +164,7 @@ def sync(config: Config, dry_run: bool) -> None:
     if not playlist_id:
         try:
             playlist = spotify.api("POST", "/me/playlists", body={"name": config.playlist_name, "public": public, "collaborative": False,
-                "description": "Upcoming concert artists, maintained by Shows Playlist."})
+                "description": "Upcoming concert artists, maintained by Venue Playlist."})
         except RuntimeError as exc:
             raise RuntimeError(f"Playlist creation failed. If the connection was interrupted, check your Spotify library before retrying. {exc}") from exc
         playlist_id = playlist.get("id")

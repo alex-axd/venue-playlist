@@ -7,9 +7,9 @@ from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
-from shows_playlist import Config, find_tracks, load_config, plan, sync
-from shows_playlist.site import Artist, collect_artists, event_artists, event_links, event_start
-from shows_playlist.spotify import Spotify, request, write_private, read_json
+from venue_playlist import Config, find_tracks, load_config, plan, sync
+from venue_playlist.site import Artist, collect_artists, event_artists, event_links, event_start
+from venue_playlist.spotify import Spotify, request, write_private, read_json
 
 
 def soup(html):
@@ -79,9 +79,9 @@ class SiteTests(TestCase):
     def test_follow_next_page_and_fail_on_missing_list(self):
         first = soup('<div class="tw-plugin-upcoming-event-list"><div class="tw-section"><div class="tw-name"><a href="/a">A</a></div></div></div><div class="tm-paginate"><a class="next page-numbers" href="/page/2">Next</a></div>')
         second = soup('<div class="tw-plugin-upcoming-event-list"><div class="tw-section"><div class="tw-name"><a href="/b">B</a></div></div></div>')
-        with patch("shows_playlist.site.fetch", side_effect=[first, second]):
+        with patch("venue_playlist.site.fetch", side_effect=[first, second]):
             self.assertEqual(event_links("https://example.org/"), ["https://example.org/a", "https://example.org/b"])
-        with patch("shows_playlist.site.fetch", side_effect=[first, soup("<html/>")]):
+        with patch("venue_playlist.site.fetch", side_effect=[first, soup("<html/>")]):
             with self.assertRaisesRegex(RuntimeError, "No event listings"):
                 event_links("https://example.org/")
 
@@ -98,7 +98,7 @@ class SiteTests(TestCase):
             "early": show("20300102T180000", "Headliner", "Shared"),
             "past": show("20291231T190000", "Past"),
         }
-        with patch("shows_playlist.site.event_links", return_value=list(pages)), patch("shows_playlist.site.fetch", side_effect=pages.get):
+        with patch("venue_playlist.site.event_links", return_value=list(pages)), patch("venue_playlist.site.fetch", side_effect=pages.get):
             artists = collect_artists("https://example.org/", date(2030, 1, 1))
         self.assertEqual([artist.name for artist in artists], ["Headliner", "Shared", "Later Today", "Future", "Unknown"])
         cache = {artist.name.casefold(): {"id": artist.name, "uris": [f"spotify:track:{artist.name}-{i}" for i in range(3)]} for artist in artists}
@@ -108,7 +108,7 @@ class SiteTests(TestCase):
     def test_later_spotify_link_does_not_move_earlier_artist(self):
         earlier = soup('<a href="https://www.google.com/calendar/event?dates=20300101T190000/20300101T210000"></a><div id="tw-responsive"><div class="artist-list"><div class="row"><h4>Shared</h4></div></div></div>')
         later = soup('<a href="https://www.google.com/calendar/event?dates=20300201T190000/20300201T210000"></a><div id="tw-responsive"><div class="artist-list"><div class="row"><h4>Shared</h4><a href="https://open.spotify.com/artist/abc">Spotify</a></div><div class="row"><h4>Future</h4></div></div></div>')
-        with patch("shows_playlist.site.event_links", return_value=["later", "earlier"]), patch("shows_playlist.site.fetch", side_effect={"later": later, "earlier": earlier}.get):
+        with patch("venue_playlist.site.event_links", return_value=["later", "earlier"]), patch("venue_playlist.site.fetch", side_effect={"later": later, "earlier": earlier}.get):
             self.assertEqual(collect_artists("https://example.org/", date(2030, 1, 1)), [Artist("Shared", "abc"), Artist("Future")])
 
     def test_utc_calendar_dates_use_the_venue_timezone(self):
@@ -148,7 +148,7 @@ class SearchTests(TestCase):
 
     def test_incomplete_cache_is_retried_and_retained_if_no_tracks_found(self):
         old = {"performer": {"id": "id", "uris": ["spotify:track:1"]}}
-        with patch("shows_playlist.find_tracks", return_value=None) as search:
+        with patch("venue_playlist.find_tracks", return_value=None) as search:
             uris, cache = plan(object(), [Artist("Performer")], old)
         self.assertEqual(uris, ["spotify:track:1"])
         self.assertEqual(cache, old)
@@ -161,7 +161,7 @@ class SpotifyTests(TestCase):
             with self.subTest(scope=scope), TemporaryDirectory() as temp:
                 spotify = Spotify("client", Path(temp) / "token.json")
                 spotify.required_scope = scope
-                with patch("shows_playlist.spotify.HTTPServer"), patch("shows_playlist.spotify.webbrowser.open", side_effect=RuntimeError("stop")) as browser:
+                with patch("venue_playlist.spotify.HTTPServer"), patch("venue_playlist.spotify.webbrowser.open", side_effect=RuntimeError("stop")) as browser:
                     with self.assertRaisesRegex(RuntimeError, "stop"):
                         spotify.authorize()
                 query = parse_qs(urlparse(browser.call_args.args[0]).query)
@@ -203,7 +203,7 @@ class SpotifyTests(TestCase):
             write_private(path, {"client_id": "client", "access_token": "old", "refresh_token": "refresh", "scope": "playlist-modify-private", "expires_at": 1})
             spotify = Spotify("client", path)
             spotify.required_scope = "playlist-modify-private"
-            with patch("shows_playlist.spotify.request", return_value=Response()), patch.object(spotify, "authorize") as auth:
+            with patch("venue_playlist.spotify.request", return_value=Response()), patch.object(spotify, "authorize") as auth:
                 spotify.ensure_token()
             self.assertEqual(read_json(path)["scope"], "playlist-modify-private")
             auth.assert_not_called()
@@ -213,8 +213,8 @@ class SpotifyTests(TestCase):
             status_code = 429
             headers = {"Retry-After": "1"}
             def json(self): return {"error": {"reason": "QUOTA_EXCEEDED"}}
-        with patch("shows_playlist.spotify.requests.request", return_value=Response()) as call:
-            with patch("shows_playlist.spotify.time.sleep") as sleep:
+        with patch("venue_playlist.spotify.requests.request", return_value=Response()) as call:
+            with patch("venue_playlist.spotify.time.sleep") as sleep:
                 with self.assertRaisesRegex(RuntimeError, "quota exceeded"):
                     request("GET", "https://api.spotify.com/v1/search")
                 self.assertEqual(call.call_count, 1)
@@ -224,8 +224,8 @@ class SpotifyTests(TestCase):
         class Response:
             def __init__(self, status): self.status_code, self.headers = status, {"Retry-After": "2"}
             def json(self): return {}
-        with patch("shows_playlist.spotify.requests.request", side_effect=[Response(429), Response(200)]) as call:
-            with patch("shows_playlist.spotify.time.sleep") as sleep:
+        with patch("venue_playlist.spotify.requests.request", side_effect=[Response(429), Response(200)]) as call:
+            with patch("venue_playlist.spotify.time.sleep") as sleep:
                 self.assertEqual(request("GET", "https://api.spotify.com/v1/search").status_code, 200)
                 self.assertEqual(call.call_count, 2)
                 sleep.assert_called_once_with(2)
@@ -242,7 +242,7 @@ class SpotifyTests(TestCase):
             state_dir = Path(temp)
             tracks = [f"spotify:track:{i}" for i in range(103)]
             write_private(state_dir / "state.json", {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {"old": {"id": "old", "uris": ["spotify:track:old"]}}})
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(tracks, {"new": {"id": "new", "uris": tracks}})):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(tracks, {"new": {"id": "new", "uris": tracks}})):
                 sync(Config("https://example.org/", "client", "Shows"), False)
             writes = [c for c in API.calls if c[0] != "GET"]
             self.assertEqual([c[0] for c in writes], ["PUT", "POST"])
@@ -259,7 +259,7 @@ class SpotifyTests(TestCase):
             state_dir = Path(temp)
             old = {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {"old": {"id": "old", "uris": ["spotify:track:old"]}}}
             write_private(state_dir / "state.json", old)
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
                 with self.assertRaisesRegex(RuntimeError, "may be incomplete"):
                     sync(Config("https://example.org/", "client", "Shows"), False)
             self.assertEqual(read_json(state_dir / "state.json"), old)
@@ -276,7 +276,7 @@ class SpotifyTests(TestCase):
                 assert body["public"] is False
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
                 with self.assertRaisesRegex(RuntimeError, "may be incomplete"):
                     sync(Config("https://example.org/", "client", "Shows", playlist_private=True), False)
             self.assertEqual(read_json(state_dir / "state.json")["playlist_id"], "newlist")
@@ -292,7 +292,7 @@ class SpotifyTests(TestCase):
                 return {}
         for private in (False, True):
             with self.subTest(private=private), TemporaryDirectory() as temp:
-                with patch("shows_playlist.STATE_DIR", Path(temp)), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
+                with patch("venue_playlist.STATE_DIR", Path(temp)), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
                     sync(Config("https://example.org/", "client", "Shows", playlist_private=private), False)
                 self.assertEqual(API.created, (not private, False, "playlist-modify-private" if private else "playlist-modify-public"))
 
@@ -309,7 +309,7 @@ class SpotifyTests(TestCase):
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
             write_private(state_dir / "state.json", {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {}})
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
                 sync(Config("https://example.org/", "client", "Shows"), False)
 
     def test_existing_public_playlist_uses_public_permission(self):
@@ -324,7 +324,7 @@ class SpotifyTests(TestCase):
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
             write_private(state_dir / "state.json", {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {}})
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
                 sync(Config("https://example.org/", "client", "Shows", playlist_private=True), False)
             self.assertEqual(API.calls[-1], ("PUT", "/playlists/list/items", {"uris": ["spotify:track:new"]}))
 
@@ -338,7 +338,7 @@ class SpotifyTests(TestCase):
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
             write_private(state_dir / "state.json", {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {}})
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API):
                 with self.assertRaisesRegex(RuntimeError, "did not report the existing playlist's visibility"):
                     sync(Config("https://example.org/", "client", "Shows"), False)
 
@@ -353,7 +353,7 @@ class SpotifyTests(TestCase):
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
             write_private(state_dir / "state.json", {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {}})
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
                 sync(Config("https://example.org/", "client", "Shows"), True)
                 self.assertEqual([call[0] for call in API.calls], ["GET"])
                 API.calls.clear()
@@ -373,7 +373,7 @@ class SpotifyTests(TestCase):
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
             write_private(state_dir / "state.json", {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {}})
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API):
                 with self.assertRaisesRegex(RuntimeError, "did not report whether the existing playlist is collaborative"):
                     sync(Config("https://example.org/", "client", "Shows"), False)
 
@@ -388,7 +388,7 @@ class SpotifyTests(TestCase):
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
             write_private(state_dir / "state.json", {"playlist_id": "list", "website": "https://example.org/", "client_id": "client", "artists": {}})
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("New")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("New")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.plan", return_value=(["spotify:track:new"], {"new": {"id": "new", "uris": ["spotify:track:new"]}})):
                 with self.assertRaisesRegex(RuntimeError, "cannot disable collaboration"):
                     sync(Config("https://example.org/", "client", "Shows"), False)
             self.assertEqual(API.calls, [("GET", "/playlists/list"), ("PUT", "/playlists/list")])
@@ -399,12 +399,12 @@ class SpotifyTests(TestCase):
         with TemporaryDirectory() as temp:
             state_dir = Path(temp)
             found = ("id", ["spotify:track:1", "spotify:track:2", "spotify:track:3"])
-            with patch("shows_playlist.STATE_DIR", state_dir), patch("shows_playlist.collect_artists", return_value=[Artist("First"), Artist("Second")]), patch("shows_playlist.Spotify", API), patch("shows_playlist.find_tracks", side_effect=[found, RuntimeError("quota exceeded")]):
+            with patch("venue_playlist.STATE_DIR", state_dir), patch("venue_playlist.collect_artists", return_value=[Artist("First"), Artist("Second")]), patch("venue_playlist.Spotify", API), patch("venue_playlist.find_tracks", side_effect=[found, RuntimeError("quota exceeded")]):
                 with self.assertRaisesRegex(RuntimeError, "quota exceeded"):
                     sync(Config("https://example.org/", "client", "Shows"), False)
             saved = read_json(state_dir / "state.json")
             self.assertEqual(saved["pending_artists"]["first"]["uris"], found[1])
-            with patch("shows_playlist.find_tracks", return_value=found) as search:
+            with patch("venue_playlist.find_tracks", return_value=found) as search:
                 plan(object(), [Artist("First"), Artist("Second")], saved["pending_artists"])
             self.assertEqual(search.call_count, 1)
             self.assertEqual(search.call_args.args[1], Artist("Second"))
